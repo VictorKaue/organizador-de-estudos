@@ -1,5 +1,3 @@
-import { randomBytes } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { ZodError, type z } from "zod";
 import {
   SCHEMA_VERSION,
@@ -15,7 +13,9 @@ import {
   type novaRevisaoSchema,
   type novoCartaoSchema,
 } from "@estudos/shared";
-import { EntradaInvalida, NaoEncontrado, escreverJson, exigirId, type Store } from "./fs-store";
+import { hexAleatorio, juntar } from "./disco";
+import { EntradaInvalida, NaoEncontrado } from "./erros";
+import { escreverJson, exigirId, type StoreBase } from "./store";
 
 export interface CartoesListados {
   cartoes: Cartao[];
@@ -57,12 +57,12 @@ function mensagemDe(e: unknown): string {
 export class Flashcards {
   private readonly travas = new Map<string, Promise<unknown>>();
 
-  constructor(private readonly store: Store) {}
+  constructor(private readonly store: StoreBase) {}
 
   private arquivo(ctx: string, mat: string): string {
     exigirId(ctx, "contexto");
     exigirId(mat, "matéria");
-    return this.store.caminhoDe("contextos", ctx, mat, "flashcards.json");
+    return juntar("contextos", ctx, mat, "flashcards.json");
   }
 
   /** Serializa leituras-modificações-gravações do mesmo arquivo. */
@@ -80,13 +80,8 @@ export class Flashcards {
   }
 
   private async carregar(ctx: string, mat: string): Promise<Cartao[]> {
-    let texto: string;
-    try {
-      texto = await readFile(this.arquivo(ctx, mat), "utf8");
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw e;
-    }
+    const texto = await this.store.disco.ler(this.arquivo(ctx, mat));
+    if (texto === null) return [];
     const { dados } = migrar("flashcards", JSON.parse(texto));
     return flashcardsArquivoSchema.parse(dados).cartoes;
   }
@@ -114,7 +109,7 @@ export class Flashcards {
         throw new EntradaInvalida(`flashcards.json inválido; corrija o arquivo antes: ${mensagemDe(e)}`);
       }
       const resultado = alterar(cartoes) ?? undefined;
-      await escreverJson(this.arquivo(ctx, mat), {
+      await escreverJson(this.store.disco, this.arquivo(ctx, mat), {
         schemaVersion: SCHEMA_VERSION,
         cartoes,
       });
@@ -139,8 +134,8 @@ export class Flashcards {
     await this.validarTopico(ctx, mat, entrada.topico);
     const criado = await this.mutar(ctx, mat, (cartoes) => {
       const usados = new Set(cartoes.map((c) => c.id));
-      let id = `c-${randomBytes(4).toString("hex")}`;
-      while (usados.has(id)) id = `c-${randomBytes(4).toString("hex")}`;
+      let id = `c-${hexAleatorio(4)}`;
+      while (usados.has(id)) id = `c-${hexAleatorio(4)}`;
       const cartao = cartaoSchema.parse({
         id,
         frente: entrada.frente,

@@ -45,6 +45,12 @@ export function salvarSessaoAtiva(sessao: SessaoAtiva | null): void {
   window.dispatchEvent(new Event(EVENTO_SESSAO));
 }
 
+/** Descarta a sessão em andamento de uma matéria (ou contexto) excluída: não haveria onde gravá-la. */
+export function descartarSessaoDe(ctx: string, mat?: string): void {
+  const s = lerSessaoAtiva();
+  if (s && s.ctx === ctx && (mat === undefined || s.mat === mat)) salvarSessaoAtiva(null);
+}
+
 /** 3725 -> "1:02:05"; 125 -> "2:05". */
 export function formatarDuracao(segundos: number): string {
   const s = Math.max(0, Math.floor(segundos));

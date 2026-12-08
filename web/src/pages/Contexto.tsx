@@ -1,5 +1,7 @@
 import { api } from "../api";
+import { ZonaExclusao } from "../components/Exclusao";
 import { NovoItem } from "../components/NovoItem";
+import { descartarSessaoDe } from "../lib/sessao";
 import { href } from "../rota";
 import { useAsync } from "../useAsync";
 
@@ -52,6 +54,18 @@ export function PaginaContexto({ ctx, aoMudar }: { ctx: string; aoMudar: () => v
           await api.criarMateria(ctx, nome);
           materias.recarregar();
           aoMudar();
+        }}
+      />
+
+      <ZonaExclusao
+        key={ctx}
+        tipo="contexto"
+        carregarPrevia={() => api.previaExclusaoContexto(ctx)}
+        excluir={(confirmarDocs) => api.excluirContexto(ctx, confirmarDocs)}
+        aoExcluir={() => {
+          descartarSessaoDe(ctx);
+          aoMudar();
+          window.location.replace(href.home());
         }}
       />
     </>

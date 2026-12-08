@@ -1,5 +1,6 @@
-import { readFile, readdir, stat } from "node:fs/promises";
-import { CaminhoInvalido, NaoEncontrado, exigirId, resolverDentro, type Store } from "./fs-store";
+import { juntar } from "./disco";
+import { CaminhoInvalido, NaoEncontrado } from "./erros";
+import { exigirId, type StoreBase } from "./store";
 
 /**
  * Visualizações interativas: páginas HTML autocontidas em
@@ -84,31 +85,27 @@ export function descreverVisualizacao(
 }
 
 export class Visualizacoes {
-  constructor(private readonly store: Store) {}
+  constructor(private readonly store: StoreBase) {}
 
   private async pasta(ctx: string, mat: string): Promise<string> {
     exigirId(ctx, "Contexto");
     exigirId(mat, "Matéria");
     await this.store.lerMateria(ctx, mat); // 404 se a matéria não existir
-    return this.store.caminhoDe("contextos", ctx, mat, PASTA);
+    return juntar("contextos", ctx, mat, PASTA);
   }
 
   async listar(ctx: string, mat: string): Promise<InfoVisualizacao[]> {
     const pasta = await this.pasta(ctx, mat);
-    let itens;
-    try {
-      itens = await readdir(pasta, { withFileTypes: true });
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw e;
-    }
+    const disco = this.store.disco;
     const saida: InfoVisualizacao[] = [];
-    for (const item of itens) {
-      if (!item.isFile() || !RE_NOME.test(item.name)) continue;
-      const caminho = resolverDentro(pasta, item.name);
-      const s = await stat(caminho);
-      if (s.size > LIMITE_BYTES) continue;
-      saida.push(descreverVisualizacao(ctx, mat, item.name, await readFile(caminho, "utf8"), s.size, s.mtimeMs));
+    for (const item of await disco.listar(pasta)) {
+      if (item.tipo !== "arquivo" || !RE_NOME.test(item.nome)) continue;
+      const caminho = juntar(pasta, item.nome);
+      const s = await disco.info(caminho);
+      if (!s || s.tamanho > LIMITE_BYTES) continue;
+      const conteudo = await disco.ler(caminho);
+      if (conteudo === null) continue;
+      saida.push(descreverVisualizacao(ctx, mat, item.nome, conteudo, s.tamanho, s.atualizado));
     }
     return saida.sort((a, b) => a.titulo.localeCompare(b.titulo, "pt-BR"));
   }
@@ -128,16 +125,11 @@ export class Visualizacoes {
 
   async ler(ctx: string, mat: string, nome: string): Promise<Visualizacao> {
     exigirNome(nome);
-    const caminho = resolverDentro(await this.pasta(ctx, mat), nome);
-    let s;
-    try {
-      s = await stat(caminho);
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new NaoEncontrado(nome);
-      throw e;
-    }
-    if (!s.isFile() || s.size > LIMITE_BYTES) throw new NaoEncontrado(nome);
-    const conteudo = await readFile(caminho, "utf8");
-    return { ...descreverVisualizacao(ctx, mat, nome, conteudo, s.size, s.mtimeMs), conteudo };
+    const caminho = juntar(await this.pasta(ctx, mat), nome);
+    const s = await this.store.disco.info(caminho);
+    if (!s || s.tipo !== "arquivo" || s.tamanho > LIMITE_BYTES) throw new NaoEncontrado(nome);
+    const conteudo = await this.store.disco.ler(caminho);
+    if (conteudo === null) throw new NaoEncontrado(nome);
+    return { ...descreverVisualizacao(ctx, mat, nome, conteudo, s.tamanho, s.atualizado), conteudo };
   }
 }

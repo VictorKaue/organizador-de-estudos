@@ -9,13 +9,13 @@ import {
 } from "@estudos/shared";
 import type { Agenda } from "./agenda";
 import type { Flashcards } from "./flashcards";
-import type { Store } from "./fs-store";
+import type { StoreBase } from "./store";
 import { notasPorTopico } from "./notas-topico";
 import type { Pratica } from "./pratica";
 import { gerarResumo } from "./resumo";
 
 interface Servicos {
-  store: Store;
+  store: StoreBase;
   pratica: Pratica;
   flashcards: Flashcards;
   agenda: Agenda;
@@ -71,7 +71,7 @@ export async function calcularHoje(
     resumo.materias.flatMap((m) => m.topicos.map((t) => [`${m.ctx}/${m.id}/${t.id}`, t] as const)),
   );
   const materiaDe = new Map(resumo.materias.map((m) => [`${m.ctx}/${m.id}`, m]));
-  const materiasCompletas = new Map<string, Awaited<ReturnType<Store["lerMateria"]>>>();
+  const materiasCompletas = new Map<string, Awaited<ReturnType<StoreBase["lerMateria"]>>>();
 
   async function exerciciosDe(ctx: string, mat: string) {
     const chave = `${ctx}/${mat}`;

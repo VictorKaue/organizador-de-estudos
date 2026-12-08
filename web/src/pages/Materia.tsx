@@ -8,6 +8,8 @@ import { FontesSecao } from "../components/FontesSecao";
 import { NovoItem } from "../components/NovoItem";
 import { ROTULO_TIPO } from "../components/rotulos";
 import { Segmentos } from "../components/Segmentos";
+import { ZonaExclusao } from "../components/Exclusao";
+import { descartarSessaoDe } from "../lib/sessao";
 import { SessaoCartao } from "../components/SessaoCartao";
 import { SimuladosSecao } from "../components/SimuladosSecao";
 import { ItemVisualizacao } from "./Laboratorio";
@@ -58,7 +60,14 @@ function dataCurta(ms: number): string {
   return new Date(ms).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" });
 }
 
-export function PaginaMateria({ ctx, mat }: { ctx: string; mat: string }) {
+interface PropsPaginaMateria {
+  ctx: string;
+  mat: string;
+  /** Avisa que a lista de contextos mudou (barra lateral). */
+  aoMudar: () => void;
+}
+
+export function PaginaMateria({ ctx, mat, aoMudar }: PropsPaginaMateria) {
   const carga = useAsync(() => Promise.all([api.materia(ctx, mat), api.contextos()]), [ctx, mat]);
   const planos = useAsync(() => api.arquivos(ctx, mat, "planos"), [ctx, mat]);
   const notas = useAsync(() => api.arquivos(ctx, mat, "notas"), [ctx, mat]);
@@ -428,6 +437,18 @@ export function PaginaMateria({ ctx, mat }: { ctx: string; mat: string }) {
       />
       </section>
       )}
+
+      <ZonaExclusao
+        key={`${ctx}/${mat}`}
+        tipo="materia"
+        carregarPrevia={() => api.previaExclusaoMateria(ctx, mat)}
+        excluir={(confirmarDocs) => api.excluirMateria(ctx, mat, confirmarDocs)}
+        aoExcluir={() => {
+          descartarSessaoDe(ctx, mat);
+          aoMudar();
+          window.location.replace(href.contexto(ctx));
+        }}
+      />
     </>
   );
 }

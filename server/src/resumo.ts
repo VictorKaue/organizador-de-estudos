@@ -1,7 +1,6 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { calcularResumo, type EntradaResumo, type ResumoDesempenho } from "@estudos/shared";
-import { escreverJson, type Store } from "./fs-store";
+import { juntar } from "./disco";
+import { escreverJson, type StoreBase } from "./store";
 import { Agenda } from "./agenda";
 import { Flashcards } from "./flashcards";
 import { gerarIcs } from "./ics";
@@ -9,7 +8,7 @@ import type { Pratica } from "./pratica";
 
 /** Lê todos os dados de prática da pasta e calcula o resumo. */
 export async function gerarResumo(
-  store: Store,
+  store: StoreBase,
   pratica: Pratica,
   agora: Date = new Date(),
   flashcards: Flashcards = new Flashcards(store),
@@ -44,11 +43,11 @@ export async function gerarResumo(
 
 /** Mantém `progresso/resumo.json` (para a IA ler) em dia, sem regravar se nada mudou. */
 export class ServicoResumo {
-  private timer: NodeJS.Timeout | undefined;
+  private timer: ReturnType<typeof setTimeout> | undefined;
   private emAndamento: Promise<void> = Promise.resolve();
 
   constructor(
-    private readonly store: Store,
+    private readonly store: StoreBase,
     private readonly pratica: Pratica,
     private readonly atrasoMs = 400,
   ) {}
@@ -72,15 +71,15 @@ export class ServicoResumo {
   private async gravar(): Promise<boolean> {
     await this.gravarIcs();
     const resumo = await gerarResumo(this.store, this.pratica);
-    const arquivo = this.store.caminhoDe("progresso", "resumo.json");
+    const arquivo = juntar("progresso", "resumo.json");
     const semHora = (r: ResumoDesempenho) => JSON.stringify({ ...r, geradoEm: "" });
     try {
-      const atual = JSON.parse(await readFile(arquivo, "utf8")) as ResumoDesempenho;
-      if (semHora(atual) === semHora(resumo)) return false;
+      const texto = await this.store.disco.ler(arquivo);
+      if (texto !== null && semHora(JSON.parse(texto) as ResumoDesempenho) === semHora(resumo)) return false;
     } catch {
-      /* não existe ou ilegível: grava */
+      /* ilegível: grava */
     }
-    await escreverJson(arquivo, resumo);
+    await escreverJson(this.store.disco, arquivo, resumo);
     return true;
   }
 
@@ -94,15 +93,11 @@ export class ServicoResumo {
       }
     }
     const conteudo = gerarIcs({ blocos: agenda.blocos, materias });
-    const arquivo = this.store.caminhoDe("agenda", "estudos.ics");
+    const arquivo = juntar("agenda", "estudos.ics");
     const semCarimbo = (t: string) => t.replace(/^DTSTAMP:.*$/gm, "");
-    try {
-      if (semCarimbo(await readFile(arquivo, "utf8")) === semCarimbo(conteudo)) return false;
-    } catch {
-      /* não existe: grava */
-    }
-    await mkdir(path.dirname(arquivo), { recursive: true });
-    await writeFile(arquivo, conteudo, "utf8");
+    const atual = await this.store.disco.ler(arquivo);
+    if (atual !== null && semCarimbo(atual) === semCarimbo(conteudo)) return false;
+    await this.store.disco.gravar(arquivo, conteudo);
     return true;
   }
 }

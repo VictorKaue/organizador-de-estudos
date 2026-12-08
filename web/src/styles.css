@@ -2460,3 +2460,51 @@ kbd {
 .pagina-visualizacao h1 {
   margin-bottom: 0.25rem;
 }
+
+/* ---- Exclusão de matéria e contexto ---- */
+.zona-exclusao {
+  margin-top: 3rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--borda);
+}
+.zona-exclusao summary {
+  cursor: pointer;
+  color: var(--suave);
+  font-size: 0.9rem;
+}
+button.perigo {
+  background: var(--erro);
+  color: var(--superficie);
+}
+button.secundario.perigo {
+  background: transparent;
+  color: var(--erro);
+  border: 1px solid var(--erro);
+}
+.modal {
+  width: min(32rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  padding: 1.25rem;
+  color: var(--texto);
+  background: var(--superficie);
+  border: 1px solid var(--borda);
+  border-radius: var(--raio);
+}
+.modal::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+.modal h2 {
+  margin-top: 0;
+}
+.modal label {
+  display: grid;
+  gap: 0.4rem;
+}
+.modal-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}

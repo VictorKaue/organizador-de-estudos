@@ -173,6 +173,23 @@ export interface ResultadoBusca {
   trecho: string;
 }
 
+/** O que a exclusão de uma matéria ou de um contexto vai apagar. */
+export interface PreviaExclusao {
+  nome: string;
+  materias: number;
+  exercicios: number;
+  flashcards: number;
+  notas: number;
+  planos: number;
+  visualizacoes: number;
+  docs: number;
+  blocosPlanejados: number;
+}
+export interface ResultadoExclusao {
+  ok: true;
+  blocosRemovidos: number;
+}
+
 export class ErroApi extends Error {
   constructor(
     mensagem: string,
@@ -214,6 +231,7 @@ const enviar = (metodo: string, corpo: unknown): RequestInit => ({
 });
 
 const e = encodeURIComponent;
+const confirmacaoDocs = (confirmar: boolean) => (confirmar ? "?confirmarDocs=1" : "");
 const baseMateria = (ctx: string, mat: string) => `/api/contextos/${e(ctx)}/materias/${e(mat)}`;
 
 export const urlEpub = (nome: string) => `/api/kindle/epub/${e(nome)}`;
@@ -230,6 +248,13 @@ export const api = {
   materia: (ctx: string, mat: string) => chamar<Materia>(baseMateria(ctx, mat)),
   salvarMateria: (ctx: string, mat: string, dados: DadosMateria) =>
     chamar<Materia>(baseMateria(ctx, mat), enviar("PUT", dados)),
+  previaExclusaoContexto: (ctx: string) => chamar<PreviaExclusao>(`/api/contextos/${e(ctx)}/exclusao`),
+  excluirContexto: (ctx: string, confirmarDocs: boolean) =>
+    chamar<ResultadoExclusao>(`/api/contextos/${e(ctx)}${confirmacaoDocs(confirmarDocs)}`, { method: "DELETE" }),
+  previaExclusaoMateria: (ctx: string, mat: string) =>
+    chamar<PreviaExclusao>(`${baseMateria(ctx, mat)}/exclusao`),
+  excluirMateria: (ctx: string, mat: string, confirmarDocs: boolean) =>
+    chamar<ResultadoExclusao>(`${baseMateria(ctx, mat)}${confirmacaoDocs(confirmarDocs)}`, { method: "DELETE" }),
 
   arquivos: (ctx: string, mat: string, tipo: TipoConteudo) =>
     chamar<InfoArquivo[]>(`${baseMateria(ctx, mat)}/arquivos/${tipo}`),

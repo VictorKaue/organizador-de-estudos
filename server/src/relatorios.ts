@@ -1,5 +1,6 @@
-import { readFile, readdir, stat } from "node:fs/promises";
-import { CaminhoInvalido, NaoEncontrado, resolverDentro, type Store } from "./fs-store";
+import { juntar } from "./disco";
+import { CaminhoInvalido, NaoEncontrado } from "./erros";
+import type { StoreBase } from "./store";
 import { tituloDoMarkdown } from "./search";
 
 export interface InfoRelatorio {
@@ -73,23 +74,17 @@ function exigirNome(nome: string): string {
 
 /** Relatórios em `relatorios/` (escritos pela IA; o app só lê). */
 export class Relatorios {
-  constructor(private readonly store: Store) {}
+  constructor(private readonly store: StoreBase) {}
 
   async listar(): Promise<InfoRelatorio[]> {
-    const pasta = this.store.caminhoDe("relatorios");
-    let itens;
-    try {
-      itens = await readdir(pasta, { withFileTypes: true });
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw e;
-    }
+    const disco = this.store.disco;
     const saida: InfoRelatorio[] = [];
-    for (const item of itens) {
-      if (!item.isFile() || item.name.startsWith(".") || !item.name.endsWith(".md")) continue;
-      const caminho = resolverDentro(pasta, item.name);
-      const [s, conteudo] = await Promise.all([stat(caminho), readFile(caminho, "utf8")]);
-      saida.push(descreverRelatorio(item.name, conteudo, s.size, s.mtimeMs));
+    for (const item of await disco.listar("relatorios")) {
+      if (item.tipo !== "arquivo" || item.nome.startsWith(".") || !item.nome.endsWith(".md")) continue;
+      const caminho = juntar("relatorios", item.nome);
+      const [s, conteudo] = await Promise.all([disco.info(caminho), disco.ler(caminho)]);
+      if (!s || conteudo === null) continue;
+      saida.push(descreverRelatorio(item.nome, conteudo, s.tamanho, s.atualizado));
     }
     // Mais recentes primeiro: data do nome e, no empate, a última modificação.
     return saida.sort((a, b) => b.data.localeCompare(a.data) || b.atualizado - a.atualizado);
@@ -97,16 +92,10 @@ export class Relatorios {
 
   async ler(nome: string): Promise<Relatorio> {
     exigirNome(nome);
-    const caminho = resolverDentro(this.store.caminhoDe("relatorios"), nome);
-    let s;
-    try {
-      s = await stat(caminho);
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new NaoEncontrado(nome);
-      throw e;
-    }
-    if (!s.isFile()) throw new NaoEncontrado(nome);
-    const conteudo = await readFile(caminho, "utf8");
-    return { ...descreverRelatorio(nome, conteudo, s.size, s.mtimeMs), conteudo };
+    const caminho = juntar("relatorios", nome);
+    const s = await this.store.disco.info(caminho);
+    const conteudo = s?.tipo === "arquivo" ? await this.store.disco.ler(caminho) : null;
+    if (!s || conteudo === null) throw new NaoEncontrado(nome);
+    return { ...descreverRelatorio(nome, conteudo, s.tamanho, s.atualizado), conteudo };
   }
 }

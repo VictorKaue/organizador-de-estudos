@@ -1,6 +1,3 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, readFile } from "node:fs/promises";
-import path from "node:path";
 import { ZodError, type z } from "zod";
 import {
   SCHEMA_VERSION,
@@ -15,7 +12,9 @@ import {
   type novoBlocoSchema,
   type PlanoDia,
 } from "@estudos/shared";
-import { EntradaInvalida, NaoEncontrado, escreverJson, type Store } from "./fs-store";
+import { juntar } from "./disco";
+import { EntradaInvalida, NaoEncontrado } from "./erros";
+import { escreverJson, type StoreBase } from "./store";
 
 /** Blocos atrasados há mais que isto não voltam ao dia atual: viram "perdidos". */
 export const DIAS_MAXIMOS_REPLANEJAR = 7;
@@ -36,22 +35,15 @@ export interface ResultadoReplanejamento {
 export class Agenda {
   private trava: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly store: Store) {}
+  constructor(private readonly store: StoreBase) {}
 
   private get arquivo(): string {
-    return this.store.caminhoDe("agenda", "blocos.json");
+    return juntar("agenda", "blocos.json");
   }
 
   private async carregar(): Promise<AgendaArquivo> {
-    let texto: string;
-    try {
-      texto = await readFile(this.arquivo, "utf8");
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") {
-        return { schemaVersion: SCHEMA_VERSION, disponibilidade: {}, blocos: [] };
-      }
-      throw e;
-    }
+    const texto = await this.store.disco.ler(this.arquivo);
+    if (texto === null) return { schemaVersion: SCHEMA_VERSION, disponibilidade: {}, blocos: [] };
     const { dados } = migrar("agenda", JSON.parse(texto));
     return agendaArquivoSchema.parse(dados);
   }
@@ -79,8 +71,7 @@ export class Agenda {
         throw new EntradaInvalida(`agenda/blocos.json inválido; corrija o arquivo antes: ${mensagemDe(e)}`);
       }
       const r = alterar(agenda);
-      await mkdir(path.dirname(this.arquivo), { recursive: true });
-      await escreverJson(this.arquivo, agenda);
+      await escreverJson(this.store.disco, this.arquivo, agenda);
       return r;
     };
     const atual = this.trava.then(tarefa, tarefa);
@@ -149,7 +140,7 @@ export class Agenda {
       );
       const novos = plano.itens.map((item) =>
         blocoSchema.parse({
-          id: randomUUID(),
+          id: crypto.randomUUID(),
           data,
           ctx: item.prioridade.ctx,
           mat: item.prioridade.mat,
@@ -170,7 +161,7 @@ export class Agenda {
   async criarManual(entrada: z.infer<typeof novoBlocoSchema>, agora = new Date()): Promise<Bloco> {
     return this.mutar((a) => {
       const bloco = blocoSchema.parse({
-        id: randomUUID(),
+        id: crypto.randomUUID(),
         data: entrada.data,
         ctx: entrada.ctx,
         mat: entrada.mat,
@@ -212,6 +203,20 @@ export class Agenda {
       };
       a.blocos[i] = novo;
       return novo;
+    });
+  }
+
+  /**
+   * Tira os blocos ainda "planejados" de uma matéria (ou de todo o contexto, sem `mat`);
+   * feitos, pulados e perdidos ficam como histórico. Só regrava se houver o que tirar.
+   */
+  async removerPlanejados(ctx: string, mat?: string): Promise<number> {
+    const alvo = (b: Bloco) => b.status === "planejado" && b.ctx === ctx && (mat === undefined || b.mat === mat);
+    if (!(await this.ler()).blocos.some(alvo)) return 0;
+    return this.mutar((a) => {
+      const antes = a.blocos.length;
+      a.blocos = a.blocos.filter((b) => !alvo(b));
+      return antes - a.blocos.length;
     });
   }
 

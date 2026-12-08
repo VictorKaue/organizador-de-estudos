@@ -1,6 +1,3 @@
-import { randomUUID } from "node:crypto";
-import { appendFile, mkdir, readFile, readdir } from "node:fs/promises";
-import path from "node:path";
 import { ZodError, type z } from "zod";
 import {
   SCHEMA_VERSION,
@@ -21,15 +18,9 @@ import {
   type novaTentativaSchema,
   type novoExercicioSchema,
 } from "@estudos/shared";
-import {
-  Conflito,
-  EntradaInvalida,
-  NaoEncontrado,
-  escreverJson,
-  exigirId,
-  lerJson,
-  type Store,
-} from "./fs-store";
+import { juntar } from "./disco";
+import { Conflito, EntradaInvalida, NaoEncontrado } from "./erros";
+import { escreverJson, exigirId, lerJson, type StoreBase } from "./store";
 
 export interface ExerciciosListados {
   itens: Exercicio[];
@@ -48,17 +39,17 @@ function mensagemDe(e: unknown): string {
 
 /** Exercícios, tentativas e sessões de estudo. */
 export class Pratica {
-  constructor(private readonly store: Store) {}
+  constructor(private readonly store: StoreBase) {}
 
   private pastaExercicios(ctx: string, mat: string): string {
     exigirId(ctx, "contexto");
     exigirId(mat, "matéria");
-    return this.store.caminhoDe("contextos", ctx, mat, "exercicios");
+    return juntar("contextos", ctx, mat, "exercicios");
   }
 
   private arquivoExercicio(ctx: string, mat: string, id: string): string {
     exigirId(id, "exercício");
-    return path.join(this.pastaExercicios(ctx, mat), `${id}.json`);
+    return juntar(this.pastaExercicios(ctx, mat), `${id}.json`);
   }
 
   private validar(
@@ -82,18 +73,14 @@ export class Pratica {
   async listarExercicios(ctx: string, mat: string): Promise<ExerciciosListados> {
     await this.store.lerMateria(ctx, mat); // 404 se a matéria não existir
     const pasta = this.pastaExercicios(ctx, mat);
-    let nomes: string[];
-    try {
-      nomes = (await readdir(pasta)).filter((n) => n.endsWith(".json") && !n.startsWith("."));
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") return { itens: [], invalidos: [] };
-      throw e;
-    }
+    const nomes = (await this.store.disco.listar(pasta))
+      .filter((i) => i.tipo === "arquivo" && i.nome.endsWith(".json") && !i.nome.startsWith("."))
+      .map((i) => i.nome);
     const itens: Exercicio[] = [];
     const invalidos: ExerciciosListados["invalidos"] = [];
     for (const nome of nomes.sort()) {
       try {
-        const ex = await lerJson(path.join(pasta, nome), "exercicio", exercicioSchema);
+        const ex = await lerJson(this.store.disco, juntar(pasta, nome), "exercicio", exercicioSchema);
         if (`${ex.id}.json` !== nome) throw new Error(`id "${ex.id}" difere do nome do arquivo`);
         itens.push(ex);
       } catch (e) {
@@ -106,7 +93,7 @@ export class Pratica {
 
   async lerExercicio(ctx: string, mat: string, id: string): Promise<Exercicio> {
     await this.store.lerMateria(ctx, mat);
-    const ex = await lerJson(this.arquivoExercicio(ctx, mat, id), "exercicio", exercicioSchema);
+    const ex = await lerJson(this.store.disco, this.arquivoExercicio(ctx, mat, id), "exercicio", exercicioSchema);
     return ex;
   }
 
@@ -121,18 +108,11 @@ export class Pratica {
     exigirId(id, "exercício");
     if (id === "novo") throw new EntradaInvalida('O id "novo" é reservado; escolha outro título');
     const pasta = this.pastaExercicios(ctx, mat);
-    await mkdir(pasta, { recursive: true });
+    await this.store.disco.criarPasta(pasta);
 
     // Sem id explícito, evita colisão acrescentando -2, -3...
     let final = id;
-    const existe = async (i: string) => {
-      try {
-        await readFile(path.join(pasta, `${i}.json`));
-        return true;
-      } catch {
-        return false;
-      }
-    };
+    const existe = async (i: string) => (await this.store.disco.info(juntar(pasta, `${i}.json`))) !== null;
     if (entrada.id) {
       if (await existe(final)) throw new Conflito(`Exercício "${final}" já existe`);
     } else {
@@ -147,7 +127,7 @@ export class Pratica {
       criado: new Date().toISOString(),
       tentativas: [],
     });
-    await escreverJson(path.join(pasta, `${final}.json`), ex);
+    await escreverJson(this.store.disco, juntar(pasta, `${final}.json`), ex);
     return ex;
   }
 
@@ -168,7 +148,7 @@ export class Pratica {
       criado: atual.criado,
       tentativas: atual.tentativas,
     });
-    await escreverJson(this.arquivoExercicio(ctx, mat, id), ex);
+    await escreverJson(this.store.disco, this.arquivoExercicio(ctx, mat, id), ex);
     return ex;
   }
 
@@ -215,7 +195,7 @@ export class Pratica {
     }
 
     const tentativa: Tentativa = {
-      id: randomUUID(),
+      id: crypto.randomUUID(),
       data: agora,
       resposta: entrada.resposta,
       resultado,
@@ -236,7 +216,7 @@ export class Pratica {
       },
     };
     const atualizado = { ...ex, tentativas: [...ex.tentativas, tentativa] };
-    await escreverJson(this.arquivoExercicio(ctx, mat, id), atualizado);
+    await escreverJson(this.store.disco, this.arquivoExercicio(ctx, mat, id), atualizado);
     return { exercicio: atualizado, tentativa };
   }
 
@@ -265,14 +245,14 @@ export class Pratica {
         ? { dificuldadePercebida: entrada.dificuldadePercebida }
         : {}),
     };
-    await escreverJson(this.arquivoExercicio(ctx, mat, id), ex);
+    await escreverJson(this.store.disco, this.arquivoExercicio(ctx, mat, id), ex);
     return ex;
   }
 
   // ---- Sessões de estudo (progresso/sessoes.jsonl, só acrescenta; correções entram como nova linha do mesmo id, a última vence) ----
 
   private get arquivoSessoes(): string {
-    return this.store.caminhoDe("progresso", "sessoes.jsonl");
+    return juntar("progresso", "sessoes.jsonl");
   }
 
   async registrarSessao(entrada: z.infer<typeof novaSessaoSchema>): Promise<Sessao> {
@@ -286,7 +266,7 @@ export class Pratica {
 
     const sessao = sessaoSchema.parse({
       schemaVersion: SCHEMA_VERSION,
-      id: randomUUID(),
+      id: crypto.randomUUID(),
       ctx: entrada.ctx,
       mat: entrada.mat,
       topico: entrada.topico ?? null,
@@ -296,19 +276,13 @@ export class Pratica {
       fim: new Date(fim).toISOString(),
       duracaoSegundos: duracao,
     });
-    await mkdir(path.dirname(this.arquivoSessoes), { recursive: true });
-    await appendFile(this.arquivoSessoes, JSON.stringify(sessao) + "\n", "utf8");
+    await this.store.disco.acrescentar(this.arquivoSessoes, JSON.stringify(sessao) + "\n");
     return sessao;
   }
 
   async listarSessoes(filtro: { ctx?: string; mat?: string } = {}): Promise<Sessao[]> {
-    let texto: string;
-    try {
-      texto = await readFile(this.arquivoSessoes, "utf8");
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw e;
-    }
+    const texto = await this.store.disco.ler(this.arquivoSessoes);
+    if (texto === null) return [];
     if (filtro.ctx) idSchema.parse(filtro.ctx);
     if (filtro.mat) idSchema.parse(filtro.mat);
     // A última linha de cada id vence: é assim que correções e remoções entram sem reescrever o arquivo.
@@ -353,13 +327,13 @@ export class Pratica {
       duracaoSegundos: duracao,
       duracaoOriginalSegundos: atual.duracaoOriginalSegundos ?? atual.duracaoSegundos,
     });
-    await appendFile(this.arquivoSessoes, JSON.stringify(nova) + "\n", "utf8");
+    await this.store.disco.acrescentar(this.arquivoSessoes, JSON.stringify(nova) + "\n");
     return nova;
   }
 
   /** Apaga uma sessão (linha de correção com `removida`; o histórico no arquivo é mantido). */
   async removerSessao(id: string): Promise<void> {
     const atual = await this.sessaoPorId(id);
-    await appendFile(this.arquivoSessoes, JSON.stringify({ ...atual, removida: true }) + "\n", "utf8");
+    await this.store.disco.acrescentar(this.arquivoSessoes, JSON.stringify({ ...atual, removida: true }) + "\n");
   }
 }

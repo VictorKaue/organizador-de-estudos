@@ -79,6 +79,8 @@ Para guardar os dados em outro lugar: `DADOS_DIR=/caminho/da/pasta npm start`.
 4. **Revise todo dia** em *Revisão* (flashcards vencidos) e resolva exercícios; o domínio de cada tópico se atualiza sozinho em *Desempenho*.
 5. **Peça feedback à IA** (próxima seção) e leia o resultado em *Relatórios*.
 
+Para **excluir** uma matéria ou um contexto, abra a página e use **Opções → Excluir** no fim dela. O app mostra o que será apagado e pede o nome para confirmar. Não dá para desfazer pelo app, e os arquivos de `docs/` ficam fora do git. O histórico da agenda, as sessões de estudo e os relatórios são mantidos.
+
 ### Usando a IA (opcional)
 
 O app não chama nenhuma API. A IA edita os arquivos de `dados/`, e o app reflete as mudanças na hora. Abra o **terminal embutido** (já começa em `dados/`) ou rode o Claude Code na raiz do projeto, e use:

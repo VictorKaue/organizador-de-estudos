@@ -277,7 +277,9 @@ function Conteudo() {
         {rota.tipo === "contexto" && (
           <PaginaContexto ctx={rota.ctx} aoMudar={contextos.recarregar} />
         )}
-        {rota.tipo === "materia" && <PaginaMateria ctx={rota.ctx} mat={rota.mat} />}
+        {rota.tipo === "materia" && (
+          <PaginaMateria ctx={rota.ctx} mat={rota.mat} aoMudar={contextos.recarregar} />
+        )}
         {rota.tipo === "arquivo" && (
           <PaginaDocumento
             key={`${rota.ctx}/${rota.mat}/${rota.pasta}/${rota.nome}`}

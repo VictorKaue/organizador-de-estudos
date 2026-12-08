@@ -1,6 +1,6 @@
 import type { NotaPlano } from "@estudos/shared";
 import { tituloDoMarkdown } from "./search";
-import type { Store } from "./fs-store";
+import type { StoreBase } from "./store";
 
 /** Extrai os ids de tópico do frontmatter (`topico: x` ou `topicos: [a, b]` / lista YAML). */
 export function topicosDoFrontmatter(md: string): string[] {
@@ -28,7 +28,7 @@ export function topicosDoFrontmatter(md: string): string[] {
 
 /** Notas da matéria agrupadas pelos tópicos declarados no frontmatter. */
 export async function notasPorTopico(
-  store: Store,
+  store: StoreBase,
   ctx: string,
   mat: string,
 ): Promise<Map<string, NotaPlano[]>> {

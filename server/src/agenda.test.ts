@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Bloco } from "@estudos/shared";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Agenda } from "./agenda";
 import { criarApp } from "./app";
 import { Flashcards } from "./flashcards";
@@ -141,6 +141,7 @@ describe("Agenda e Hoje", () => {
     agenda = new Agenda(store);
   });
   afterEach(async () => {
+    vi.useRealTimers();
     await rm(pasta, { recursive: true, force: true });
   });
 
@@ -259,6 +260,8 @@ describe("Agenda e Hoje", () => {
   });
 
   it("ServicoResumo grava agenda/estudos.ics e só regrava quando muda", async () => {
+    // O .ics só lista prazos futuros; sem fixar a data, o teste vence junto com o prazo da matéria.
+    vi.useFakeTimers({ toFake: ["Date"], now: dia(13) });
     await agenda.criarManual({ data: "2026-12-01", ctx, mat, titulo: "Prova de revisão", minutos: 30 });
     const servico = new ServicoResumo(store, pratica);
     await servico.atualizar();

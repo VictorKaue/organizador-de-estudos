@@ -1,6 +1,6 @@
 import MiniSearch from "minisearch";
-import type { Store } from "./fs-store";
-import { TIPOS_CONTEUDO } from "./fs-store";
+import type { StoreBase } from "./store";
+import { TIPOS_CONTEUDO } from "./store";
 
 export interface ResultadoBusca {
   tipo: "materia" | "topico" | "nota" | "plano";
@@ -75,7 +75,7 @@ export class Indice {
   private sujo = true;
   private reconstruindo: Promise<void> | undefined;
 
-  constructor(private readonly store: Store) {}
+  constructor(private readonly store: StoreBase) {}
 
   /** Chamado quando algo mudou em disco (API ou watcher). */
   invalidar(): void {
