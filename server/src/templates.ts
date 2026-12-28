@@ -21,7 +21,7 @@ Tudo está versionado em git: faça mudanças pequenas e explique o que alterou.
   dos dados) e aparecem na tela **Relatórios** do app.
 - Comandos prontos (\`.claude/commands\`): \`/relatorio-semanal\`, \`/recomendar\`, \`/corrigir-pendentes\`,
   \`/gerar-plano\`, \`/gerar-nota\`, \`/importar-plano\`, \`/gerar-flashcards\`, \`/gerar-exercicios\`, \`/revisar-gabaritos\`,
-  \`/gerar-visualizacao\`.
+  \`/gerar-visualizacao\`, \`/responder-comentarios\`.
 
 ## Formato dos dados e procedimentos
 ${IMPORT_FORMATO}
@@ -44,6 +44,8 @@ export const FORMATO_DADOS_MD = `<!-- Gerado pelo app Organizador de Estudos. Mu
 - \`contextos/<contexto>/<materia>/notas/*.md\` e \`planos/*.md\` — Markdown (frontmatter opcional).
 - \`contextos/<contexto>/<materia>/exercicios/<id>.json\` — um exercício por arquivo (ver abaixo).
 - \`contextos/<contexto>/<materia>/flashcards.json\` — flashcards da matéria (ver abaixo).
+- \`contextos/<contexto>/<materia>/comentarios.json\` — comentários do aluno em trechos de notas e
+  planos (ver "Comentários").
 - \`contextos/<contexto>/<materia>/docs/\` — PDFs, imagens (fora do git).
 - \`agenda/blocos.json\` — disponibilidade por dia e blocos de estudo (ver "Agenda"); \`agenda/estudos.ics\`
   é gerado pelo app (calendário com blocos e prazos).
@@ -140,6 +142,35 @@ de conteúdo**; o app preenche o resto.
 - Cartão novo (sem \`proximaRevisao\`) entra na fila respeitando \`config.revisao.novosPorDia\`.
 - \`suspenso: true\` tira o cartão da fila sem apagá-lo.
 
+## Comentários (\`comentarios.json\`)
+Um arquivo por matéria. O aluno seleciona um trecho de uma nota ou plano no app e escreve uma
+pergunta, dúvida, nota ou comentário; a IA responde dentro do próprio comentário.
+
+\`\`\`json
+{
+  "schemaVersion": 1,
+  "comentarios": [
+    {
+      "id": "k-1a2b3c4d", "tipo": "duvida", "pasta": "notas", "arquivo": "Recorrências.md",
+      "trecho": "o custo por nível é $n$", "antes": "Na árvore, ", "depois": " e há log n níveis",
+      "texto": "Por que o custo é igual em todos os níveis?",
+      "pedirResposta": true, "resolvido": false, "criado": "2026-10-14T12:00:00.000Z",
+      "respostas": [{ "autor": "ia", "texto": "Markdown…", "criado": "2026-10-14T13:00:00.000Z" }]
+    }
+  ]
+}
+\`\`\`
+
+- \`tipo\`: pergunta | duvida | nota | comentario. \`pasta\`: notas | planos.
+- \`trecho\` é o texto **como aparece na leitura** (sem \`**\`, \`#\` etc.; fórmulas entre \`$\`), então
+  pode não casar literalmente com o .md; \`antes\`/\`depois\` dizem qual ocorrência é.
+- **Aguarda resposta da IA** quando \`pedirResposta\` é true, \`resolvido\` é false e a última
+  mensagem é do aluno (\`respostas\` vazio ou terminando em \`autor: "aluno"\`).
+- Para responder, **só acrescente** um item a \`respostas\` com \`autor: "ia"\`, \`texto\` em Markdown e
+  \`criado\` (agora, ISO 8601). Não altere os outros campos nem apague mensagens; quem marca
+  \`resolvido\` é o aluno. Em JSON, a barra do LaTeX é dupla (\`"$\\\\log n$"\`).
+- Dúvidas em aberto mostram o que o aluno não entendeu: use-as em \`/recomendar\` e \`/gerar-flashcards\`.
+
 ## Agenda (\`agenda/blocos.json\`)
 O app monta o plano do dia de forma determinística (tela "Hoje"): pontua cada tópico por
 **prazo × peso × (1 − domínio) × tempo sem praticar**, sugere ações por regra (revisar N flashcards,
@@ -185,7 +216,7 @@ periodo: 2026-10-08 a 2026-10-14
 
 Comandos (\`.claude/commands\`): \`/relatorio-semanal\`, \`/recomendar\`, \`/corrigir-pendentes\`,
 \`/gerar-plano\`, \`/gerar-nota\`, \`/importar-plano\`, \`/gerar-flashcards\`, \`/gerar-exercicios\`, \`/revisar-gabaritos\`,
-  \`/gerar-visualizacao\`.
+  \`/gerar-visualizacao\`, \`/responder-comentarios\`.
 
 ## Visualizações (\`visualizacoes/<slug>.html\`)
 Páginas HTML interativas para ver um algoritmo ou conceito acontecendo (passo a passo, animação,
@@ -517,6 +548,32 @@ Siga o procedimento "Corrigir exercícios pendentes" de \`.claude/formato-dados.
 4. Mantenha o JSON válido e não altere \`id\`, \`data\` nem \`resposta\`.
 5. Ao final, resuma: quantas corrigiu, os erros recorrentes e o que estudar a seguir.
 `,
+  "responder-comentarios": `---
+description: Responde às perguntas e dúvidas que o aluno deixou em trechos de notas e planos
+argument-hint: [contexto/matéria, matéria ou nome da nota para filtrar — opcional]
+---
+
+Responda aos comentários do aluno. Filtro opcional: \`$ARGUMENTS\`.
+
+Formato e regras em "Comentários" de \`.claude/formato-dados.md\`:
+
+1. Leia \`contextos/*/*/comentarios.json\` (aplique o filtro, se houver) e separe os que aguardam
+   resposta: \`pedirResposta: true\`, \`resolvido: false\` e última mensagem do aluno. Se não houver
+   nenhum, diga isso e pare.
+2. Para cada um, abra a nota ou plano (\`<pasta>/<arquivo>\`), localize o \`trecho\` (com \`antes\` e
+   \`depois\`) e leia a seção em volta. Se o trecho não existe mais, responda pelo \`trecho\` salvo.
+3. Responda ao que foi perguntado sobre **aquele trecho**: direto ao ponto primeiro, depois o
+   porquê e um exemplo curto. Leia a conversa inteira em \`respostas\` e não repita o que já foi
+   dito: se o aluno insistiu, explique por outro caminho. Não invente fontes. Se o comentário
+   aponta um erro na nota, confira e diga claramente se ele tem razão.
+4. Acrescente a resposta em \`respostas\` (\`autor: "ia"\`, \`texto\` em Markdown, \`criado\` agora, de
+   \`date -u +%Y-%m-%dT%H:%M:%S.000Z\`). Releia o arquivo logo antes de gravar e faça edições
+   pequenas, uma por comentário: o aluno pode estar comentando ao mesmo tempo. Não mude mais nada
+   no arquivo e **não edite a nota**; se ela merece correção, proponha no resumo final.
+5. Rode \`node .claude/scripts/validar.mjs\` e corrija qualquer \`ERRO\`.
+6. Resumo final em PT-BR: quantos respondeu, em quais notas, correções sugeridas e os conceitos que
+   merecem \`/gerar-flashcards\` ou \`/gerar-exercicios\`.
+`,
 };
 
 /**
@@ -797,7 +854,7 @@ try {
   process.exit(1);
 }
 `,
-  "validar.mjs": `// Valida exercícios e flashcards contra o formato dos dados.
+  "validar.mjs": `// Valida exercícios, flashcards e comentários contra o formato dos dados.
 // Uso (na pasta de dados): node .claude/scripts/validar.mjs [pasta-ou-arquivo ...]
 //   Sem argumentos valida tudo em contextos/. Sai com código 1 se houver erro.
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
@@ -886,10 +943,32 @@ function flashcards(arq) {
   }
 }
 
+function comentarios(arq) {
+  const f = ler(arq);
+  if (!f) return;
+  if (f.schemaVersion !== 1) falha(arq, "schemaVersion deve ser 1");
+  if (!Array.isArray(f.comentarios)) return falha(arq, "comentarios deve ser lista");
+  const vistos = new Set();
+  for (const c of f.comentarios) {
+    const r = \`\${arq} [\${c.id}]\`;
+    if (!SLUG.test(c.id ?? "")) falha(r, "id deve ser slug");
+    if (vistos.has(c.id)) falha(r, "id duplicado");
+    vistos.add(c.id);
+    if (!["pergunta", "duvida", "nota", "comentario"].includes(c.tipo)) falha(r, "tipo inválido");
+    if (!["notas", "planos"].includes(c.pasta)) falha(r, "pasta deve ser notas ou planos");
+    for (const k of ["arquivo", "trecho", "texto", "criado"]) if (!c[k]?.trim()) falha(r, \`\${k} é obrigatório\`);
+    for (const m of c.respostas ?? []) {
+      if (!["aluno", "ia"].includes(m.autor)) falha(r, "autor da resposta deve ser aluno ou ia");
+      if (!m.texto?.trim() || !m.criado?.trim()) falha(r, "resposta precisa de texto e criado");
+    }
+  }
+}
+
 function varrer(alvo) {
   if (!existsSync(alvo)) return falha(alvo, "não existe");
   if (statSync(alvo).isFile()) {
     if (basename(alvo) === "flashcards.json") flashcards(alvo);
+    else if (basename(alvo) === "comentarios.json") comentarios(alvo);
     else if (basename(dirname(alvo)) === "exercicios" && alvo.endsWith(".json")) exercicio(alvo);
     return;
   }

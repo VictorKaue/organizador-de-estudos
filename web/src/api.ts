@@ -4,6 +4,7 @@ import type {
   Bloco,
   Cartao,
   CategoriaErro,
+  Comentario,
   Config,
   Contexto,
   Exercicio,
@@ -12,6 +13,7 @@ import type {
   ResumoDesempenho,
   Sessao,
   Tentativa,
+  TipoComentario,
 } from "@estudos/shared";
 
 export type ContextoComContagem = Contexto & { materias: number };
@@ -104,6 +106,21 @@ export interface DadosCartao {
   topico?: string | null;
   tags?: string[];
   origem?: string | null;
+}
+
+export interface ComentariosListados {
+  comentarios: Comentario[];
+  erro: string | null;
+}
+export interface NovoComentario {
+  tipo: TipoComentario;
+  pasta: TipoConteudo;
+  arquivo: string;
+  trecho: string;
+  antes: string;
+  depois: string;
+  texto: string;
+  pedirResposta: boolean;
 }
 
 export interface NovoBloco {
@@ -299,6 +316,21 @@ export const api = {
       `${baseMateria(ctx, mat)}/exercicios/${e(id)}/tentativas/${e(tentativa)}`,
       enviar("PATCH", dados),
     ),
+
+  comentarios: (ctx: string, mat: string) =>
+    chamar<ComentariosListados>(`${baseMateria(ctx, mat)}/comentarios`),
+  criarComentario: (ctx: string, mat: string, dados: NovoComentario) =>
+    chamar<Comentario>(`${baseMateria(ctx, mat)}/comentarios`, enviar("POST", dados)),
+  atualizarComentario: (
+    ctx: string,
+    mat: string,
+    id: string,
+    campos: Partial<Pick<Comentario, "tipo" | "texto" | "pedirResposta" | "resolvido">>,
+  ) => chamar<Comentario>(`${baseMateria(ctx, mat)}/comentarios/${e(id)}`, enviar("PATCH", campos)),
+  excluirComentario: (ctx: string, mat: string, id: string) =>
+    chamar<{ ok: true }>(`${baseMateria(ctx, mat)}/comentarios/${e(id)}`, { method: "DELETE" }),
+  responderComentario: (ctx: string, mat: string, id: string, texto: string) =>
+    chamar<Comentario>(`${baseMateria(ctx, mat)}/comentarios/${e(id)}/respostas`, enviar("POST", { texto })),
 
   cartoes: (ctx: string, mat: string) =>
     chamar<CartoesListados>(`${baseMateria(ctx, mat)}/flashcards`),

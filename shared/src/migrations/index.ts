@@ -1,6 +1,6 @@
 import { SCHEMA_VERSION, VERSAO_MATERIA } from "../schemas";
 
-export type TipoArquivo = "config" | "contexto" | "materia" | "exercicio" | "flashcards" | "agenda";
+export type TipoArquivo = "config" | "contexto" | "materia" | "exercicio" | "flashcards" | "agenda" | "comentarios";
 
 type Passo = (dados: Record<string, unknown>) => Record<string, unknown>;
 

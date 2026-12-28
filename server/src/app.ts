@@ -9,21 +9,25 @@ import {
   anotaTentativaSchema,
   atualizaBlocoSchema,
   atualizaCartaoSchema,
+  atualizaComentarioSchema,
   atualizaExercicioSchema,
   atualizaMateriaSchema,
   gerarPlanoSchema,
   novaDisponibilidadeSchema,
   novaMateriaSchema,
+  novaRespostaComentarioSchema,
   novaRevisaoSchema,
   ajustaSessaoSchema,
   novaSessaoSchema,
   novaTentativaSchema,
   novoBlocoSchema,
   novoCartaoSchema,
+  novoComentarioSchema,
   novoContextoSchema,
   novoExercicioSchema,
 } from "@estudos/shared";
 import { Agenda, hojeLocal } from "./agenda";
+import { Comentarios } from "./comentarios";
 import { exportarZip } from "./exportar";
 import { Flashcards } from "./flashcards";
 import { calcularHoje } from "./hoje";
@@ -106,6 +110,7 @@ export function criarApp(store: Store, opcoes: OpcoesApp = {}): Hono {
   const indice = new Indice(store);
   const pratica = new Pratica(store);
   const flashcards = new Flashcards(store);
+  const comentarios = new Comentarios(store);
   const agenda = new Agenda(store);
   const relatorios = new Relatorios(store);
   const visualizacoes = new Visualizacoes(store);
@@ -233,6 +238,32 @@ export function criarApp(store: Store, opcoes: OpcoesApp = {}): Hono {
         c.req.param("tid"),
         corpo,
       ),
+    );
+  });
+
+  // Comentários em trechos de notas e planos
+  api.get(`${base}/comentarios`, async (c) =>
+    c.json(await comentarios.ler(c.req.param("ctx"), c.req.param("mat"))),
+  );
+  api.post(`${base}/comentarios`, async (c) => {
+    const corpo = novoComentarioSchema.parse(await c.req.json());
+    return c.json(await comentarios.criar(c.req.param("ctx"), c.req.param("mat"), corpo), 201);
+  });
+  api.patch(`${base}/comentarios/:id`, async (c) => {
+    const corpo = atualizaComentarioSchema.parse(await c.req.json());
+    return c.json(
+      await comentarios.atualizar(c.req.param("ctx"), c.req.param("mat"), c.req.param("id"), corpo),
+    );
+  });
+  api.delete(`${base}/comentarios/:id`, async (c) => {
+    await comentarios.excluir(c.req.param("ctx"), c.req.param("mat"), c.req.param("id"));
+    return c.json({ ok: true });
+  });
+  api.post(`${base}/comentarios/:id/respostas`, async (c) => {
+    const corpo = novaRespostaComentarioSchema.parse(await c.req.json());
+    return c.json(
+      await comentarios.responder(c.req.param("ctx"), c.req.param("mat"), c.req.param("id"), corpo.texto),
+      201,
     );
   });
 

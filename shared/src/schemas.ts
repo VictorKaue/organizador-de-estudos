@@ -252,6 +252,50 @@ export const flashcardsArquivoSchema = z.object({
 });
 export type FlashcardsArquivo = z.infer<typeof flashcardsArquivoSchema>;
 
+// ---- Comentários em trechos de notas e planos ----
+
+export const tipoComentarioSchema = z.enum(["pergunta", "duvida", "nota", "comentario"]);
+export type TipoComentario = z.infer<typeof tipoComentarioSchema>;
+
+export const respostaComentarioSchema = z.object({
+  autor: z.enum(["aluno", "ia"]),
+  /** Markdown (aceita $fórmulas$). */
+  texto: z.string().trim().min(1),
+  /** Data/hora ISO 8601. */
+  criado: z.string().min(1),
+});
+export type RespostaComentario = z.infer<typeof respostaComentarioSchema>;
+
+export const comentarioSchema = z.object({
+  id: idSchema,
+  tipo: tipoComentarioSchema,
+  /** Arquivo comentado, dentro da matéria. */
+  pasta: z.enum(["notas", "planos"]),
+  arquivo: z.string().min(1),
+  /** Texto selecionado, como aparece na leitura (fórmulas entre `$`). */
+  trecho: z.string().min(1),
+  /** Texto vizinho, para achar o trecho certo quando ele se repete. */
+  antes: z.string().default(""),
+  depois: z.string().default(""),
+  texto: z.string().trim().min(1),
+  /** O aluno quer que a IA responda. */
+  pedirResposta: z.boolean().default(true),
+  resolvido: z.boolean().default(false),
+  criado: z.string().min(1),
+  respostas: z.array(respostaComentarioSchema).default([]),
+});
+export type Comentario = z.infer<typeof comentarioSchema>;
+
+export const comentariosArquivoSchema = z.object({
+  schemaVersion: z.literal(SCHEMA_VERSION),
+  comentarios: z.array(comentarioSchema).default([]),
+});
+
+/** Falta a IA responder: pedido em aberto cuja última mensagem é do aluno. */
+export function aguardaIa(c: Comentario): boolean {
+  return c.pedirResposta && !c.resolvido && c.respostas.at(-1)?.autor !== "ia";
+}
+
 // ---- Agenda: blocos de estudo e disponibilidade ----
 
 export const tipoAcaoSchema = z.enum(["flashcards", "exercicios", "reler", "criar_material", "outro"]);
@@ -394,6 +438,26 @@ export const novaRevisaoSchema = z.object({
   qualidade: z.number().int().min(0).max(5),
   /** true quando o cartão está sendo revisto na mesma sessão após "de novo". */
   reaprendizado: z.boolean().optional(),
+});
+
+export const novoComentarioSchema = z.object({
+  tipo: tipoComentarioSchema,
+  pasta: z.enum(["notas", "planos"]),
+  arquivo: z.string().min(1).max(200),
+  trecho: z.string().trim().min(1).max(5000),
+  antes: z.string().max(200).optional(),
+  depois: z.string().max(200).optional(),
+  texto: z.string().trim().min(1).max(10_000),
+  pedirResposta: z.boolean().optional(),
+});
+export const atualizaComentarioSchema = z.object({
+  tipo: tipoComentarioSchema.optional(),
+  texto: z.string().trim().min(1).max(10_000).optional(),
+  pedirResposta: z.boolean().optional(),
+  resolvido: z.boolean().optional(),
+});
+export const novaRespostaComentarioSchema = z.object({
+  texto: z.string().trim().min(1).max(10_000),
 });
 
 export const novaDisponibilidadeSchema = z.object({
